@@ -1,0 +1,104 @@
+
+
+# ---------- Initialize Simulation --------------------- 
+clear 
+units           metal
+atom_style      atomic
+atom_modify     map array
+boundary        p p p
+atom_modify	sort 0 0.0
+
+
+# -------- Read the structure --------
+read_data       min30.data
+
+
+#-----------------Potentials----------------------
+
+pair_style hybrid eam/alloy lj/cut 10.0 beck 8.0
+pair_coeff * * eam/alloy FeNiCrCoCu-heafixed.txt Fe Ni Cr Co Cu NULL
+
+pair_coeff 6 6 beck 399.671876712 0.0000867636112694 0.675 4.390 0.0003746 6.0
+
+pair_coeff 1 6 lj/cut 0.02145 2.2985 10.0
+pair_coeff 2 6 lj/cut 0.02136 2.2775 10.0
+pair_coeff 3 6 lj/cut 0.02099 2.3065 10.0
+pair_coeff 4 6 lj/cut 0.02126 2.2815 10.0
+pair_coeff 5 6 lj/cut 0.01895 2.3070 10.0
+
+neighbor 2.0 bin
+neigh_modify delay 0 every 1 check yes
+
+group Fe      type 1 
+group Ni      type 2 
+group Cr      type 3 
+group Co      type 4 
+group Cu      type 5 
+
+
+#--------------------Define Settings-------------------
+compute new all temp
+compute 1 all ke/atom
+compute peratom all pe/atom
+compute csym all centro/atom fcc
+compute strs all stress/atom NULL
+
+compute eatoms all reduce sum c_peratom 
+
+
+
+#---------------- Add He Atom------------------
+
+
+create_atoms 6 single 20 30 -80  units box
+
+
+#-----------------------Run Minimization_2 ----------------
+
+
+thermo 500
+thermo_style custom step pe lx ly lz press pxx pyy pzz  
+min_style	  cg
+dump 1 all cfg  100  min2_*.dump  mass type  xs ys zs x y z id c_peratom
+dump_modify        1 element Fe Ni Cr Co Cu He
+minimize          1e-15 1e-15 5000 5000
+
+undump 1
+
+
+# -------- FINAL STATE --------
+
+
+group helium id 380449
+
+
+variable u universe 0 1 2 3 4 5 6 7 8 9
+
+
+#displace_atoms helium random 0.1 0.1 0.1 123456
+
+minimize	1.0e-15 1.0e-15 5000 10000
+
+reset_timestep	0
+
+#...................... Define NEB -----------
+fix		1 all neb 1.0 
+
+thermo		100
+dump		1 helium atom 10 dump.neb.${u}
+
+# run NEB for 2000 steps or to force tolerance
+
+timestep        0.01
+min_style	quickmin
+
+
+
+
+neb 		0.0 0.001 3000 3000 100 final final.sivac
+
+
+
+
+
+

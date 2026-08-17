@@ -1,0 +1,71 @@
+
+# ---------- Initialize Simulation --------------------- 
+clear 
+units           metal
+atom_style      atomic
+atom_modify     map array
+boundary        p p p
+atom_modify	sort 0 0.0
+
+
+# -------- Read the structure --------
+read_data       min30.data
+
+
+#--------------------- FORCE FIELDS ------------------------------
+pair_style	eam/alloy
+pair_coeff	* * FeNiCrCoCu-heafixed.txt Fe Ni Cr Co Cu
+
+
+
+
+#--------------------Define Settings-------------------
+compute new all temp
+compute 1 all ke/atom
+compute peratom all pe/atom
+compute csym all centro/atom fcc
+compute strs all stress/atom NULL
+
+compute eatoms all reduce sum c_peratom 
+
+
+
+#--------------------- make a vacancy-----------------
+group del id 143492
+delete_atoms group del compress no
+group vacneigh id 142954
+
+
+
+
+# -------- FINAL STATE --------
+
+
+group atom id 142954
+
+variable u universe 0 1 2 3 4 5 6 7 8 9
+
+displace_atoms all random 0.1 0.1 0.1 123456
+minimize	1.0e-15 1.0e-15 5000 10000
+
+reset_timestep	0
+
+#...................... Define NEB -----------
+fix		1 all neb 1.0 
+
+thermo		100
+dump		1 vacneigh atom 10 dump.neb.${u}
+
+# run NEB for 2000 steps or to force tolerance
+
+timestep        0.01
+min_style	quickmin
+
+
+
+
+neb 		0.0 0.001 200 200 10 final final.sivac
+
+
+
+

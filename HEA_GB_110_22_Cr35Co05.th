@@ -1,0 +1,146 @@
+
+#############Thermal Conductance HEA ##################
+#### Sample at 300k #####
+
+
+# ------------------------ INITIALIZATION ----------------------------
+
+units           metal
+dimension       3
+boundary        p p p
+atom_style      atomic
+
+
+# -------- Read the structure --------
+read_data       GB_110_22.dat
+replicate 1 1 2
+
+
+variable fFe equal 20.0
+variable fNi equal 20.0
+variable fCr equal 35.0
+variable fCo equal 05.0
+variable fCu equal 20.0
+
+# ---------------Sequential Substitute---------------
+
+set type 1 type/fraction 2 $((v_fNi+v_fCr+v_fCo+v_fCu)/100.0) 7387364
+set type 2 type/fraction 3 $((v_fCr+v_fCo+v_fCu)/(100.0-v_fFe)) 2413252
+set type 3 type/fraction 4 $((v_fCo+v_fCu)/(100.0-v_fFe-v_fNi)) 4234234
+set type 4 type/fraction 5 $(v_fCu/(100.0-v_fFe-v_fNi-v_fCr)) 2344234
+
+
+#group  FeNiCrCoCu type 5region          
+#box block  INF INF INF INF INF INF 
+
+#group newbox region box
+region          box block  INF INF INF INF INF INF 
+group newbox region box
+
+
+
+
+
+#--------------------- FORCE FIELDS ------------------------------
+pair_style	eam/alloy
+pair_coeff	* * FeNiCrCoCu-heafixed.txt Fe Ni Cr Co Cu
+
+
+############################## 
+####compute the properties####
+##############################
+
+compute           peratom all  pe/atom
+compute           pe all reduce ave c_peratom
+
+############################
+#########Minimization#######
+############################
+
+
+thermo 500
+thermo_style custom step pe lx ly lz press pxx pyy pzz  
+min_style	  cg
+dump 1 all cfg  2000  min_*.dump  mass type  xs ys zs x y z id c_peratom
+dump_modify        1 element Fe Ni Cr Co Cu 
+minimize          1e-15 1e-15 5000 5000
+undump 1
+
+################################## Relaxation at 300K using NPT ensemble for 60ps ###################################
+
+reset_timestep 0
+timestep	0.001
+velocity all create 1 12345 mom yes rot no
+fix 1 all npt temp 1 300 0.1 iso 0 0 1 #drag 1
+
+thermo 200
+thermo_style custom step lx ly lz temp  press pxx pyy pzz pe ke etotal
+dump            1 all cfg  20000  EQ_NPT_*.dump mass type xs ys zs id vx vy vz c_peratom 
+dump_modify     1 element Fe Ni Cr Co Cu 
+restart 20000 file.restartnpt
+run 40000
+
+unfix 1
+undump 1
+
+
+############################Equilibration using NVE ensemble for 100ps (Langevin dynamics at 300 K)##########
+
+reset_timestep 0
+
+fix		1 all nve
+fix     2   all temp/berendsen 300 300 0.1
+thermo_style	custom step lx ly lz  temp  press pxx pyy pzz pe ke etotal
+dump            1 all cfg  20000  EQ_NVE_*.dump  mass type xs ys zs id  vx vy vz c_peratom 
+dump_modify     1 element Fe Ni Cr Co Cu
+thermo          200
+timestep	0.001
+
+restart 20000 file.restartnvt
+run	 40000
+undump 1
+unfix 1
+unfix 2
+
+
+#.....................Ready for thermal conductivity calculation..................
+
+reset_timestep    0
+
+restart           500000 thermal.restart
+fix		          1 all nve
+variable          kb equal 1.3806504e-23
+variable          eV2J equal 1.60218e-19
+compute		      ke all ke/atom
+
+variable          temp atom c_ke*${eV2J}/(1.5*${kb})
+
+ 
+
+compute         layers all chunk/atom bin/1d z lower 0.01 units reduced
+
+fix             2 all ave/chunk 10 100 1000 layers v_temp file profile.mp
+
+compute          blocks all chunk/atom bin/2d x lower 0.05 z lower 0.01 units reduced 
+
+fix             3 all ave/chunk 10 100 1000 blocks v_temp c_ke file tempblocks.profile
+
+fix             4 all thermal/conductivity 1 z 100 swap 4          #Use the Muller-Plathe algorithm described in his paper to exchange kinetic energy between two particles
+ 
+ 
+ 
+
+variable          tdiff equal f_4[16][3]-f_4[1][3]
+
+dump	          3 all cfg 500000 Thermal_cond_*.dump mass type xs ys zs id  c_peratom c_ke
+dump_modify       3 element Fe Ni Cr Co Cu 
+
+thermo	    	  1000
+thermo_style      custom step temp epair etotal f_4  temp  press pe ke etotal
+run               3000000
+
+unfix             1
+unfix             2
+unfix             3
+undump            3
+
